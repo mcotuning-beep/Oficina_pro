@@ -678,7 +678,7 @@ const setOpcoesPagamento = v => localStorage.setItem("op_opcoes_pgto", JSON.stri
 const PRECOS_PELICULAS_PADRAO = {
   profissional:  { lateralTraseiro:360, paraBrisa:120 },
   nanoCarbono:   { lateralTraseiro:450, paraBrisa:250 },
-  nanoCeramica:  { lateralTraseiro:650, paraBrisa:350 },
+  nanoCeramica:  { lateralTraseiro:720, paraBrisa:380 },
   ps8: { incolor:1000, comProfissional:1480, comNanoCarbono:1700, comNanoCeramica:2000 },
   remocao: 100,
 };
@@ -5184,6 +5184,68 @@ function AvisoContasDia({ somenteParticular, onIr }) {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// AVISO DA AGENDA DO DIA — mesmo esquema do aviso de contas:
+//   das 08:00 às 19:59  → o que está agendado para HOJE
+//   a partir das 20:00  → o que está agendado para AMANHÃ
+// Depois que você toca em OK, só volta na próxima janela (08:00 ou 20:00).
+// ─────────────────────────────────────────────────────────────────────────
+const AVISO_AGENDA_KEY = "op_aviso_agenda_visto";
+function AvisoAgendaDia({ onIr }) {
+  const [, setTick] = useState(0);
+  const [visto, setVisto] = useState(() => { try { return localStorage.getItem(AVISO_AGENDA_KEY) || ""; } catch { return ""; } });
+  useEffect(() => {
+    const t = setInterval(() => setTick(x => x + 1), 20000);
+    const vis = () => { if (!document.hidden) setTick(x => x + 1); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
+  }, []);
+
+  const janela = janelaAvisoAtual();
+  if (!janela || visto === janela.id) return null;
+
+  const dAlvo = new Date();
+  if (janela.tipo === "noite") dAlvo.setDate(dAlvo.getDate() + 1);
+  const alvo = isoLocal(dAlvo);
+  const ag = lerAgenda();
+  const itens = Object.keys(ag).filter(k => k.startsWith(alvo + "_")).map(k => normalizarAgenda(k, ag[k])).sort(ordenarAgenda);
+  if (!itens.length) return null;
+
+  const fechar = () => { try { localStorage.setItem(AVISO_AGENDA_KEY, janela.id); } catch {} setVisto(janela.id); };
+  const ir = () => { fechar(); onIr && onIr(); };
+  const diaSem = dAlvo.toLocaleDateString("pt-BR", { weekday: "long" });
+  const titulo = (janela.tipo === "noite" ? "📅 Agenda de amanhã" : "📅 Agenda de hoje") + " (" + alvo.slice(8, 10) + "/" + alvo.slice(5, 7) + ")";
+
+  return (
+    <Modal title={titulo} onClose={fechar} w={460} z={290}>
+      <div style={{display:"grid",gap:12}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+          <span style={{fontWeight:800,color:T.accent}}>{diaSem.charAt(0).toUpperCase() + diaSem.slice(1)}</span>
+          <span style={{fontWeight:800,color:T.text}}>{itens.length} {itens.length === 1 ? "agendamento" : "agendamentos"}</span>
+        </div>
+        {itens.map(it => {
+          const local = it.lugar === "local" ? it.endereco : it.carro;
+          return (
+            <div key={it.key} style={{display:"flex",gap:10,background:T.bg,borderRadius:8,padding:"10px 12px",borderLeft:"4px solid "+(it.tipo === "os" ? T.blue : T.accent)}}>
+              <div style={{minWidth:46,fontWeight:800,fontSize:15,color:T.accent}}>{it.hora || "--:--"}</div>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:14,fontWeight:800,color:T.text,wordBreak:"break-word"}}>{it.nome}</div>
+                {local && <div style={{fontSize:13,fontWeight:700,color:T.sub,wordBreak:"break-word"}}>{(it.lugar === "local" ? "🏠 " : "🚗 ") + local}</div>}
+                {it.servico && <div style={{fontSize:12,color:T.sub,wordBreak:"break-word"}}>{it.servico}</div>}
+                {it.obs && <div style={{fontSize:11,color:T.muted,wordBreak:"break-word"}}>Obs: {it.obs}</div>}
+              </div>
+            </div>
+          );
+        })}
+        <div style={{display:"flex",gap:8}}>
+          <Btn full v="ghost" onClick={ir}>Abrir Agenda</Btn>
+          <Btn full onClick={fechar}>OK</Btn>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function AbaAPagar({ somenteParticular = false }) {
   const [dados, setDados] = useState(getApagar);
   const [comp, setComp] = useState(() => normalizeMesCT(new Date().getFullYear(), new Date().getMonth()));
@@ -5998,7 +6060,14 @@ function AbaTaxas() {
 // kit-ppf.html leem esse mesmo registro.
 const CATALOGO_PELICULAS_URL = "https://mscarpel.vercel.app/peliculas.html";
 const PPF_CATS = ["Hatch","Sedan","SUV","Picape"];
-const PPF_PADRAO = {"grupos": [{"id": "frente", "g": "ext", "nome": "Frente"}, {"id": "laterais", "g": "ext", "nome": "Laterais"}, {"id": "traseira", "g": "ext", "nome": "Traseira"}, {"id": "tetovidros", "g": "ext", "nome": "Teto e vidros"}, {"id": "detalhes", "g": "ext", "nome": "Quinas, maçanetas e soleiras"}, {"id": "painel", "g": "int", "nome": "Painel"}, {"id": "console", "g": "int", "nome": "Console e câmbio"}, {"id": "volante", "g": "int", "nome": "Volante e comandos"}, {"id": "portasint", "g": "int", "nome": "Portas por dentro"}, {"id": "colunas", "g": "int", "nome": "Colunas, teto e porta-malas"}], "pecas": [{"id": "pcD", "gr": "frente", "nome": "Para-choque dianteiro", "p": [800, 900, 1000, 1100]}, {"id": "capo", "gr": "frente", "nome": "Capô", "p": [1200, 1300, 1500, 1600]}, {"id": "paraLamas", "gr": "frente", "nome": "Para-lamas dianteiros (par)", "p": [700, 750, 850, 900]}, {"id": "farois", "gr": "frente", "nome": "Faróis (par)", "p": [300, 300, 350, 350]}, {"id": "milha", "gr": "frente", "nome": "Faróis de milha (par)", "p": [120, 120, 150, 150]}, {"id": "grade", "gr": "frente", "nome": "Grade e moldura frontal", "p": [180, 180, 220, 250]}, {"id": "lip", "gr": "frente", "nome": "Spoiler / lip dianteiro", "p": [150, 150, 180, 200]}, {"id": "portasD", "gr": "laterais", "nome": "Portas dianteiras (par)", "p": [1000, 1100, 1300, 1300]}, {"id": "portasT", "gr": "laterais", "nome": "Portas traseiras (par)", "p": [900, 1000, 1200, 1000]}, {"id": "paraLamasT", "gr": "laterais", "nome": "Para-lamas traseiros (par)", "p": [700, 750, 850, 800]}, {"id": "retrovisores", "gr": "laterais", "nome": "Retrovisores (par)", "p": [300, 300, 350, 350]}, {"id": "colunasExt", "gr": "laterais", "nome": "Colunas A, B e C (preto piano)", "p": [350, 350, 400, 400]}, {"id": "saias", "gr": "laterais", "nome": "Saias laterais (par)", "p": [400, 400, 450, 450]}, {"id": "tampa", "gr": "traseira", "nome": "Tampa traseira", "p": [1000, 1100, 1300, 900], "nomeCat": {"hatch": "Tampa traseira", "sedan": "Porta-malas", "suv": "Tampa traseira", "picape": "Caçamba"}}, {"id": "pcT", "gr": "traseira", "nome": "Para-choque traseiro", "p": [700, 800, 900, 1000]}, {"id": "lanternas", "gr": "traseira", "nome": "Lanternas (par)", "p": [300, 300, 350, 350]}, {"id": "spoilerT", "gr": "traseira", "nome": "Spoiler / aerofólio traseiro", "p": [200, 200, 250, 150]}, {"id": "bordaMala", "gr": "traseira", "nome": "Borda do porta-malas", "p": [150, 150, 180, 180], "nomeCat": {"picape": "Borda da caçamba"}}, {"id": "teto", "gr": "tetovidros", "nome": "Teto", "p": [1100, 1200, 1500, 1400]}, {"id": "tetoSolar", "gr": "tetovidros", "nome": "Moldura do teto solar", "p": [300, 300, 400, 300]}, {"id": "faixaBrisa", "gr": "tetovidros", "nome": "Faixa do para-brisa", "p": [80, 80, 80, 80]}, {"id": "quinas", "gr": "detalhes", "nome": "Quinas de porta", "p": [200, 200, 250, 250]}, {"id": "conchas", "gr": "detalhes", "nome": "Conchas de maçaneta", "p": [150, 150, 180, 180]}, {"id": "soleiras", "gr": "detalhes", "nome": "Soleiras", "p": [250, 250, 300, 300]}, {"id": "painelInst", "gr": "painel", "nome": "Painel de instrumentos", "p": [110, 120, 150, 150]}, {"id": "tela", "gr": "painel", "nome": "Tela multimídia", "p": [130, 140, 160, 160]}, {"id": "painelAr", "gr": "painel", "nome": "Painel do ar-condicionado", "p": [110, 120, 140, 140]}, {"id": "saidasAr", "gr": "painel", "nome": "Saídas de ar (molduras)", "p": [100, 100, 120, 120]}, {"id": "portaLuvas", "gr": "painel", "nome": "Moldura do passageiro / porta-luvas", "p": [150, 150, 180, 180]}, {"id": "console", "gr": "console", "nome": "Console central e câmbio", "p": [150, 160, 200, 200]}, {"id": "apoioBraco", "gr": "console", "nome": "Apoio de braço", "p": [100, 100, 120, 120]}, {"id": "botoesVidro", "gr": "console", "nome": "Botões de vidro e travas", "p": [90, 90, 100, 100]}, {"id": "volante", "gr": "volante", "nome": "Detalhes do volante", "p": [80, 80, 100, 100]}, {"id": "alavancas", "gr": "volante", "nome": "Alavancas e coluna de direção", "p": [70, 70, 80, 80]}, {"id": "portasIntD", "gr": "portasint", "nome": "Painéis das portas dianteiras (par)", "p": [150, 150, 200, 200]}, {"id": "portasIntT", "gr": "portasint", "nome": "Painéis das portas traseiras (par)", "p": [150, 150, 200, 150]}, {"id": "macanetasInt", "gr": "portasint", "nome": "Maçanetas internas", "p": [120, 120, 140, 140]}, {"id": "soleirasInt", "gr": "portasint", "nome": "Soleiras internas (scuff)", "p": [200, 200, 240, 240]}, {"id": "colunasInt", "gr": "colunas", "nome": "Colunas internas (A, B e C)", "p": [200, 200, 250, 250]}, {"id": "lateraisMala", "gr": "colunas", "nome": "Laterais do porta-malas", "p": [200, 200, 250, 150], "nomeCat": {"picape": "Laterais da cabine traseira"}}, {"id": "bancosFundo", "gr": "colunas", "nome": "Fundo dos encostos dos bancos", "p": [150, 150, 180, 180]}], "kits": [{"id": "frontal", "nome": "Kit Frontal", "tag": "Contra pedrisco", "catalogo": true, "desc": "A frente do carro é a parte que mais recebe pedrisco e impacto de estrada. Esse kit cobre as áreas mais expostas da dianteira.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores"], "p": [0, 0, 0, 0]}, {"id": "essencial", "nome": "Kit Essencial", "tag": "Proteção do dia a dia", "catalogo": true, "desc": "As áreas que mais riscam no uso diário: a quina da porta ao abrir, a concha da maçaneta, a soleira ao entrar e sair e a tela da multimídia.", "ids": ["quinas", "conchas", "soleiras", "tela"], "p": [0, 0, 0, 0]}, {"id": "interno", "nome": "Kit PPF Interno", "tag": "Painel e telas", "catalogo": true, "desc": "Protege as superfícies que mais sofrem com riscos e marcas de dedo dentro do carro, mantendo o visual de novo.", "ids": ["painelInst", "tela", "painelAr", "console", "volante"], "p": [515, 550, 650, 650]}, {"id": "full", "nome": "Kit Full", "tag": "Cobertura ampla", "catalogo": true, "desc": "Para quem quer proteger o carro todo. No montador você parte do kit completo e ajusta o que quiser tirar ou acrescentar.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores", "portasD", "portasT", "paraLamasT", "teto", "tampa", "pcT", "lanternas", "quinas", "conchas", "soleiras"], "p": [0, 0, 0, 0]}, {"id": "quinaMacaneta", "nome": "Kit quina + maçaneta", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas"], "p": [0, 0, 0, 0]}, {"id": "quinaMacanetaSoleira", "nome": "Kit quina + maçaneta + soleira", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas", "soleiras"], "p": [500, 500, 550, 550]}]};
+const PPF_PADRAO = {"grupos": [{"id": "frente", "g": "ext", "nome": "Frente"}, {"id": "laterais", "g": "ext", "nome": "Laterais"}, {"id": "traseira", "g": "ext", "nome": "Traseira"}, {"id": "tetovidros", "g": "ext", "nome": "Teto e vidros"}, {"id": "detalhes", "g": "ext", "nome": "Quinas, maçanetas e soleiras"}, {"id": "painel", "g": "int", "nome": "Painel"}, {"id": "console", "g": "int", "nome": "Console e câmbio"}, {"id": "volante", "g": "int", "nome": "Volante e comandos"}, {"id": "portasint", "g": "int", "nome": "Portas por dentro"}, {"id": "colunas", "g": "int", "nome": "Colunas, teto e porta-malas"}], "pecas": [{"id": "pcD", "gr": "frente", "nome": "Para-choque dianteiro", "p": [1060, 1190, 1320, 1450]}, {"id": "capo", "gr": "frente", "nome": "Capô", "p": [1270, 1380, 1590, 1700]}, {"id": "paraLamas", "gr": "frente", "nome": "Para-lamas dianteiros (par)", "p": [760, 810, 920, 970]}, {"id": "farois", "gr": "frente", "nome": "Faróis (par)", "p": [310, 310, 360, 360]}, {"id": "milha", "gr": "frente", "nome": "Faróis de milha (par)", "p": [130, 130, 160, 160]}, {"id": "grade", "gr": "frente", "nome": "Grade e moldura frontal", "p": [260, 260, 320, 360]}, {"id": "lip", "gr": "frente", "nome": "Spoiler / lip dianteiro", "p": [170, 170, 200, 230]}, {"id": "portasD", "gr": "laterais", "nome": "Portas dianteiras (par)", "p": [1360, 1500, 1770, 1770]}, {"id": "portasT", "gr": "laterais", "nome": "Portas traseiras (par)", "p": [1220, 1350, 1620, 1350]}, {"id": "paraLamasT", "gr": "laterais", "nome": "Para-lamas traseiros (par)", "p": [760, 810, 920, 860]}, {"id": "retrovisores", "gr": "laterais", "nome": "Retrovisores (par)", "p": [310, 310, 360, 360]}, {"id": "colunasExt", "gr": "laterais", "nome": "Colunas A, B e C (preto piano)", "p": [410, 410, 470, 470]}, {"id": "saias", "gr": "laterais", "nome": "Saias laterais (par)", "p": [530, 530, 600, 600]}, {"id": "tampa", "gr": "traseira", "nome": "Tampa traseira", "p": [800, 880, 1040, 720], "nomeCat": {"hatch": "Tampa traseira", "sedan": "Porta-malas", "suv": "Tampa traseira", "picape": "Caçamba"}}, {"id": "pcT", "gr": "traseira", "nome": "Para-choque traseiro", "p": [930, 1060, 1190, 1320]}, {"id": "lanternas", "gr": "traseira", "nome": "Lanternas (par)", "p": [310, 310, 360, 360]}, {"id": "spoilerT", "gr": "traseira", "nome": "Spoiler / aerofólio traseiro", "p": [230, 230, 290, 170]}, {"id": "bordaMala", "gr": "traseira", "nome": "Borda do porta-malas", "p": [170, 170, 200, 200], "nomeCat": {"picape": "Borda da caçamba"}}, {"id": "teto", "gr": "tetovidros", "nome": "Teto", "p": [1320, 1440, 1800, 1680]}, {"id": "tetoSolar", "gr": "tetovidros", "nome": "Moldura do teto solar", "p": [310, 310, 410, 310]}, {"id": "faixaBrisa", "gr": "tetovidros", "nome": "Faixa do para-brisa", "p": [100, 100, 100, 100]}, {"id": "quinas", "gr": "detalhes", "nome": "Quinas de porta", "p": [190, 190, 240, 240]}, {"id": "conchas", "gr": "detalhes", "nome": "Conchas de maçaneta", "p": [140, 140, 170, 170]}, {"id": "soleiras", "gr": "detalhes", "nome": "Soleiras", "p": [260, 260, 310, 310]}, {"id": "painelInst", "gr": "painel", "nome": "Painel de instrumentos", "p": [150, 160, 200, 200]}, {"id": "tela", "gr": "painel", "nome": "Tela multimídia", "p": [170, 180, 210, 210]}, {"id": "painelAr", "gr": "painel", "nome": "Painel do ar-condicionado", "p": [150, 160, 190, 190]}, {"id": "saidasAr", "gr": "painel", "nome": "Saídas de ar (molduras)", "p": [140, 140, 170, 170]}, {"id": "portaLuvas", "gr": "painel", "nome": "Moldura do passageiro / porta-luvas", "p": [190, 190, 230, 230]}, {"id": "console", "gr": "console", "nome": "Console central e câmbio", "p": [260, 280, 350, 350]}, {"id": "apoioBraco", "gr": "console", "nome": "Apoio de braço", "p": [140, 140, 170, 170]}, {"id": "botoesVidro", "gr": "console", "nome": "Botões de vidro e travas", "p": [140, 140, 160, 160]}, {"id": "volante", "gr": "volante", "nome": "Detalhes do volante", "p": [130, 130, 160, 160]}, {"id": "alavancas", "gr": "volante", "nome": "Alavancas e coluna de direção", "p": [100, 100, 110, 110]}, {"id": "portasIntD", "gr": "portasint", "nome": "Painéis das portas dianteiras (par)", "p": [340, 340, 450, 450]}, {"id": "portasIntT", "gr": "portasint", "nome": "Painéis das portas traseiras (par)", "p": [340, 340, 450, 340]}, {"id": "macanetasInt", "gr": "portasint", "nome": "Maçanetas internas", "p": [160, 160, 190, 190]}, {"id": "soleirasInt", "gr": "portasint", "nome": "Soleiras internas (scuff)", "p": [230, 230, 280, 280]}, {"id": "colunasInt", "gr": "colunas", "nome": "Colunas internas (A, B e C)", "p": [410, 410, 510, 510]}, {"id": "lateraisMala", "gr": "colunas", "nome": "Laterais do porta-malas", "p": [310, 310, 390, 230], "nomeCat": {"picape": "Laterais da cabine traseira"}}, {"id": "bancosFundo", "gr": "colunas", "nome": "Fundo dos encostos dos bancos", "p": [310, 310, 370, 370]}], "kits": [{"id": "frontal", "nome": "Kit Frontal", "tag": "Contra pedrisco", "catalogo": true, "desc": "A frente do carro é a parte que mais recebe pedrisco e impacto de estrada. Esse kit cobre as áreas mais expostas da dianteira.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores"], "p": [3410, 3680, 4190, 4450]}, {"id": "essencial", "nome": "Kit Essencial", "tag": "Proteção do dia a dia", "catalogo": true, "desc": "As áreas que mais riscam no uso diário: a quina da porta ao abrir, a concha da maçaneta, a soleira ao entrar e sair e a tela da multimídia.", "ids": ["quinas", "conchas", "soleiras", "tela"], "p": [700, 710, 860, 860]}, {"id": "interno", "nome": "Kit PPF Interno", "tag": "Painel e telas", "catalogo": true, "desc": "Protege as superfícies que mais sofrem com riscos e marcas de dedo dentro do carro, mantendo o visual de novo.", "ids": ["painelInst", "tela", "painelAr", "console", "volante"], "p": [790, 840, 1020, 1020]}, {"id": "full", "nome": "Kit Full", "tag": "Cobertura ampla", "catalogo": true, "desc": "Para quem quer proteger o carro todo. No montador você parte do kit completo e ajusta o que quiser tirar ou acrescentar.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores", "portasD", "portasT", "paraLamasT", "teto", "tampa", "pcT", "lanternas", "quinas", "conchas", "soleiras"], "p": [10120, 10980, 12850, 12530]}, {"id": "quinaMacaneta", "nome": "Kit quina + maçaneta", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas"], "p": [300, 300, 380, 380]}, {"id": "quinaMacanetaSoleira", "nome": "Kit quina + maçaneta + soleira", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas", "soleiras"], "p": [540, 540, 660, 660]}]};
+// Tipos de veículo com valores próprios (utilitários etc.). Cada um tem, por linha de película, o valor das laterais e do para-brisa.
+const VEICULOS_PEL_PADRAO = [
+  { id:"iveco", nome:"Iveco", rotuloLat:"Janelas e vidros fixos das portas", grupos:["brisa","dian"], precos:{ "profissional":{lat:220,brisa:170}, "nano-carbono":{lat:280,brisa:350}, "nano-ceramica":{lat:400,brisa:490} } },
+  { id:"saveiro", nome:"Saveiro", rotuloLat:"Portas e vidro traseiro", grupos:["brisa","dian","vigia"], precos:{ "profissional":{lat:200,brisa:120}, "nano-carbono":{lat:250,brisa:250}, "nano-ceramica":{lat:360,brisa:350} } },
+  { id:"fiorino", nome:"Fiorino", rotuloLat:"Janelas das portas", grupos:["brisa","dian"], precos:{ "profissional":{lat:160,brisa:130}, "nano-carbono":{lat:200,brisa:270}, "nano-ceramica":{lat:290,brisa:380} } },
+];
+const GRUPOS_VIDRO_VEIC = [["brisa","Para-brisa"],["dian","Portas dianteiras"],["tras","Portas traseiras"],["vigia","Vigia"]];
 const novoIdCatalogo = () => "n" + Math.random().toString(36).slice(2, 8);
 const copiaProf = o => JSON.parse(JSON.stringify(o));
 
@@ -6008,7 +6077,8 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
     return { ...b,
       ppf: (b.ppf && Array.isArray(b.ppf.pecas) && Array.isArray(b.ppf.grupos) && Array.isArray(b.ppf.kits)) ? b.ppf : copiaProf(PPF_PADRAO),
       extrasPel: Array.isArray(b.extrasPel) ? b.extrasPel : [],
-      linhasExtras: Array.isArray(b.linhasExtras) ? b.linhasExtras : [] };
+      linhasExtras: Array.isArray(b.linhasExtras) ? b.linhasExtras : [],
+      veiculosPel: Array.isArray(b.veiculosPel) ? b.veiculosPel : copiaProf(VEICULOS_PEL_PADRAO) };
   });
   const [salvando, setSalvando] = useState(false);
   const [grupoAberto, setGrupoAberto] = useState(null);
@@ -6082,6 +6152,11 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
   const delExtra = id => setPrecosState(p => ({...p, extrasPel: p.extrasPel.filter(x => x.id!==id)}));
   const addLinha = () => setPrecosState(p => ({...p, linhasExtras:[...p.linhasExtras, {id:novoIdCatalogo(), nome:"", garantia:"", desc:"", lateralTraseiro:0, paraBrisa:0}]}));
   const updLinha = (id, campo, v) => setPrecosState(p => ({...p, linhasExtras: p.linhasExtras.map(x => x.id===id ? {...x, [campo]:v} : x)}));
+  const addVeiculo = () => setPrecosState(p => ({...p, veiculosPel:[...p.veiculosPel, {id:novoIdCatalogo(), nome:"", rotuloLat:"", grupos:["brisa","dian"], precos:{}}]}));
+  const updVeiculo = (id, campo, v) => setPrecosState(p => ({...p, veiculosPel: p.veiculosPel.map(x => x.id===id ? {...x, [campo]:v} : x)}));
+  const updVeicPreco = (id, linhaId, campo, v) => setPrecosState(p => ({...p, veiculosPel: p.veiculosPel.map(x => x.id===id ? {...x, precos:{...x.precos, [linhaId]:{...(x.precos||{})[linhaId], [campo]:v}}} : x)}));
+  const togGrupoVeic = (id, g) => setPrecosState(p => ({...p, veiculosPel: p.veiculosPel.map(x => x.id===id ? {...x, grupos: (x.grupos||[]).includes(g) ? x.grupos.filter(y => y!==g) : [...(x.grupos||[]), g]} : x)}));
+  const delVeiculo = id => { if (window.confirm("Remover este veículo do montador de kit?")) setPrecosState(p => ({...p, veiculosPel: p.veiculosPel.filter(x => x.id!==id)})); };
   const delLinha = id => { if (window.confirm("Remover esta linha de película?")) setPrecosState(p => ({...p, linhasExtras: p.linhasExtras.filter(x => x.id!==id)})); };
 
   const salvar = () => {
@@ -6095,6 +6170,11 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
         kits: precos.ppf.kits.map(k => ({ id:k.id, nome:(k.nome||"").trim() || "Kit", tag:k.tag||"", catalogo:!!k.catalogo, desc:k.desc||"", ids:k.ids, p:p4(k.p) })),
       },
       extrasPel: precos.extrasPel.filter(x => (x.nome||"").trim()).map(x => ({ id:x.id, nome:x.nome.trim(), det:x.det||"", valor:n(x.valor) })),
+      veiculosPel: precos.veiculosPel.filter(x => (x.nome||"").trim()).map(x => {
+        const pr = {};
+        Object.keys(x.precos||{}).forEach(k => { const q = x.precos[k] || {}; if ((q.lat !== undefined && q.lat !== "") || (q.brisa !== undefined && q.brisa !== "")) pr[k] = { lat:n(q.lat), brisa:n(q.brisa) }; });
+        return { id:x.id, nome:x.nome.trim(), rotuloLat:(x.rotuloLat||"").trim(), grupos:(x.grupos||[]).length ? x.grupos : ["brisa","dian"], precos:pr };
+      }),
       linhasExtras: precos.linhasExtras.filter(x => (x.nome||"").trim()).map(x => ({ id:x.id, nome:x.nome.trim(), garantia:x.garantia||"", desc:x.desc||"", lateralTraseiro:n(x.lateralTraseiro), paraBrisa:n(x.paraBrisa) })),
     };
     setPrecosPeliculas(limpo);
@@ -6105,7 +6185,7 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
 
   const restaurar = () => {
     if (!window.confirm("Voltar tudo aos valores padrão? Peças, kits e itens que você criou serão perdidos (só vale depois de Salvar).")) return;
-    setPrecosState({ ...PRECOS_PELICULAS_PADRAO, ppf: copiaProf(PPF_PADRAO), extrasPel: [], linhasExtras: [] });
+    setPrecosState({ ...PRECOS_PELICULAS_PADRAO, ppf: copiaProf(PPF_PADRAO), extrasPel: [], linhasExtras: [], veiculosPel: copiaProf(VEICULOS_PEL_PADRAO) });
     toast("Valores padrão carregados (clique em Salvar para confirmar).");
   };
 
@@ -6203,6 +6283,40 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
             </Card>
           ))}
           <div><Btn v="ghost" onClick={addExtra}>+ Novo extra</Btn></div>
+        </div>
+
+        {titulo("🚚 Utilitários e outros veículos","Valores próprios por tipo de veículo (Iveco, Saveiro, Fiorino…). No montador de kit o cliente escolhe o tipo e os valores abaixo substituem os do carro.")}
+        <div style={{display:"grid",gap:12}}>
+          {precos.veiculosPel.map(x => {
+            const lins = [["profissional","Linha Profissional"],["nano-carbono","Linha Nano Carbono"],["nano-ceramica","Linha Nano Cerâmica"], ...precos.linhasExtras.filter(l => (l.nome||"").trim()).map(l => [l.id, l.nome])];
+            return (
+            <Card key={x.id} style={{padding:14}}>
+              <div style={{display:"grid",gap:10}}>
+                <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,2fr)",gap:10}}>
+                  <Inp label="Veículo" value={x.nome} onChange={v=>updVeiculo(x.id,"nome",v)} placeholder="Ex.: Iveco" />
+                  <Inp label="Nome do item das laterais" value={x.rotuloLat} onChange={v=>updVeiculo(x.id,"rotuloLat",v)} placeholder="Ex.: Janelas e vidros fixos das portas" />
+                </div>
+                <div>
+                  <div style={{fontSize:11,color:T.muted,marginBottom:6}}>Vidros que o veículo tem (para escolher o tom de cada um)</div>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                    {GRUPOS_VIDRO_VEIC.map(([g,nm]) => <Btn key={g} sz="sm" v={(x.grupos||[]).includes(g)?"pri":"ghost"} onClick={()=>togGrupoVeic(x.id,g)}>{(x.grupos||[]).includes(g)?"✓ ":""}{nm}</Btn>)}
+                  </div>
+                </div>
+                {lins.map(([lid,lnome]) => (
+                  <div key={lid}>
+                    <div style={{fontSize:12,fontWeight:700,color:T.text,marginBottom:4}}>{lnome}</div>
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}}>
+                      <Inp label="Laterais (R$)" type="number" value={(x.precos||{})[lid]?.lat ?? ""} onChange={v=>updVeicPreco(x.id,lid,"lat",num(v))} placeholder="0,00" />
+                      <Inp label="Para-brisa (R$)" type="number" value={(x.precos||{})[lid]?.brisa ?? ""} onChange={v=>updVeicPreco(x.id,lid,"brisa",num(v))} placeholder="0,00" />
+                    </div>
+                  </div>
+                ))}
+                <div><Btn v="red" sz="sm" onClick={()=>delVeiculo(x.id)}>Remover veículo</Btn></div>
+              </div>
+            </Card>
+            );
+          })}
+          <div><Btn v="ghost" onClick={addVeiculo}>+ Novo veículo</Btn></div>
         </div>
 
         {titulo("🛡️ PPF — peças e valores","Valor de cada peça por tipo de carro. Abra um grupo para editar, remover ou acrescentar peças.")}
@@ -7257,6 +7371,7 @@ export default function App() {
         {aba==="apagar" && (isAdmin || somenteCartoes) && <AbaAPagar somenteParticular={somenteCartoes} />}
         {aba==="precos_peliculas" && !somenteCartoes && <AbaPrecosPeliculas isAdmin={isAdmin} />}
       </div>
+      {!somenteCartoes && <AvisoAgendaDia onIr={()=>setAba("agenda")} />}
       {(isAdmin || somenteCartoes) && <AvisoContasDia somenteParticular={somenteCartoes} onIr={()=>setAba("apagar")} />}
       <Toast />
     </div></>

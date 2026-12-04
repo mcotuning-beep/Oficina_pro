@@ -135,8 +135,12 @@
 <div class="grid2">
   <section class="panel" aria-label="Montar kit">
     <div class="field">
-      <label for="modelo">Seu carro (modelo e ano)</label>
+      <label for="modelo">Seu veículo (modelo e ano)</label>
       <input id="modelo" type="text" placeholder="Ex.: Honda City 2021" autocomplete="off">
+    </div>
+    <div id="blocoVeiculo" hidden>
+      <h2 style="margin-bottom:10px">Tipo de veículo</h2>
+      <div class="tchips" id="veiculos"></div>
     </div>
     <div>
       <h2 style="margin-bottom:10px">1. Linha da película</h2>
@@ -150,7 +154,7 @@
         <img class="sim-glass d" src="/carro-pelicula-vidros-diant.png" width="1400" height="529" decoding="async" alt="" aria-hidden="true">
         <img class="sim-glass t" src="/carro-pelicula-vidros-tras.png" width="1400" height="529" decoding="async" alt="" aria-hidden="true">
       </div>
-      <p class="note" style="margin-top:8px">A imagem mostra as portas. O para-brisa e o vigia entram no kit, mas não aparecem nesta foto.</p>
+      <p class="note" id="simNota" style="margin-top:8px">A imagem mostra as portas. O para-brisa e o vigia entram no kit, mas não aparecem nesta foto.</p>
       <div id="vidros" style="display:flex;flex-direction:column;gap:10px;margin-top:12px"></div>
       <details class="tons" style="margin-top:12px"><summary>O que significa cada tom</summary><div id="simCaption"></div></details>
       <div class="legal" style="margin-top:12px">⚖ <strong>Resolução CONTRAN 989/2022:</strong> o para-brisa e os vidros laterais dianteiros precisam manter, no mínimo, <strong>70% de transparência</strong> (vidro + película somados). Os vidros traseiros e o vigia não têm percentual mínimo, desde que o carro tenha retrovisores externos nos dois lados. Películas espelhadas ou refletivas são proibidas em qualquer vidro.</div>
@@ -185,7 +189,7 @@ const WHATSAPP_NUMBER = '5511939228558';
 const LINHAS = [
   { id:'profissional',  nome:'Linha Profissional',  garantia:'3 anos de garantia',  desc:'Privacidade com acabamento impecável, pensada pra durar.', lat:360, brisa:120 },
   { id:'nano-carbono',  nome:'Linha Nano Carbono',  garantia:'7 anos de garantia',  desc:'Mais conforto térmico. Não desbota nem fica arroxeada.', lat:450, brisa:250 },
-  { id:'nano-ceramica', nome:'Linha Nano Cerâmica', garantia:'10 anos de garantia', desc:'Campeã em rejeição de calor e visibilidade interna.', lat:650, brisa:350 }
+  { id:'nano-ceramica', nome:'Linha Nano Cerâmica', garantia:'10 anos de garantia', desc:'Campeã em rejeição de calor e visibilidade interna.', lat:720, brisa:380 }
 ];
 let REMOCAO = 100;
 const TONS = [
@@ -194,6 +198,16 @@ const TONS = [
   { id:'g20', label:'G20', curto:'G20', op:0.75, txt:'<b>G20</b> — escura: boa privacidade e visual bem mais fechado.' },
   { id:'g5',  label:'G5',  curto:'G5',  op:0.92, txt:'<b>G5</b> — bem escura: privacidade máxima, quase não se enxerga o interior.' }
 ];
+const VEICULOS_PADRAO = [
+  { id:'iveco', nome:'Iveco', rotuloLat:'Janelas e vidros fixos das portas', grupos:['brisa','dian'], precos:{ 'profissional':{lat:220,brisa:170}, 'nano-carbono':{lat:280,brisa:350}, 'nano-ceramica':{lat:400,brisa:490} } },
+  { id:'saveiro', nome:'Saveiro', rotuloLat:'Portas e vidro traseiro', grupos:['brisa','dian','vigia'], precos:{ 'profissional':{lat:200,brisa:120}, 'nano-carbono':{lat:250,brisa:250}, 'nano-ceramica':{lat:360,brisa:350} } },
+  { id:'fiorino', nome:'Fiorino', rotuloLat:'Janelas das portas', grupos:['brisa','dian'], precos:{ 'profissional':{lat:160,brisa:130}, 'nano-carbono':{lat:200,brisa:270}, 'nano-ceramica':{lat:290,brisa:380} } }
+];
+let VEICULOS = VEICULOS_PADRAO.slice(); // tipos de veículo (utilitários etc.); o app pode substituir (aba Preços Película)
+const veicAtual = () => VEICULOS.find(v => v.id === estado.veiculo) || null;
+const precoDe = l => { const v = veicAtual(); if (!v) return { lat:l.lat, brisa:l.brisa }; const q = v.precos && v.precos[l.id]; return q ? { lat:Number(q.lat) || 0, brisa:Number(q.brisa) || 0 } : null; };
+const rotuloLat = () => { const v = veicAtual(); return (v && v.rotuloLat) || 'Laterais e traseiro'; };
+const gruposAtivos = () => { const v = veicAtual(), g = v && Array.isArray(v.grupos) && v.grupos.length ? v.grupos : null; return GRUPOS_VIDRO.filter(x => !g || g.indexOf(x.id) > -1); };
 const tomDe = id => TONS.find(x => x.id === id) || TONS[2];
 const GRUPOS_VIDRO = [
   { id:'brisa', nome:'Para-brisa', keys:['brisa'], sem:true },
@@ -202,7 +216,7 @@ const GRUPOS_VIDRO = [
   { id:'vigia', nome:'Vigia (vidro de trás)', keys:['vigia'] }
 ];
 const ladoPrev = 'E';
-const estado = { linha:1, linhaId:'nano-carbono', v:{ brisa:'lei', dE:'lei', dD:'lei', tE:'g20', tD:'g20', vigia:'g20' }, sep:{ dian:false, tras:false }, base:true, brisa:false, remocao:false, ps8:false, extras:{} };
+const estado = { veiculo:'carro', linha:1, linhaId:'nano-carbono', v:{ brisa:'lei', dE:'lei', dD:'lei', tE:'g20', tD:'g20', vigia:'g20' }, sep:{ dian:false, tras:false }, base:true, brisa:false, remocao:false, ps8:false, extras:{} };
 // Kit combinado (película + PPF): guardado no navegador do cliente por 6 horas, compartilhado com a página de PPF.
 const KIT_KEY = 'ms-kit-v1', KIT_TTL = 6*3600*1000;
 function lerKit(){ try { const k = JSON.parse(localStorage.getItem(KIT_KEY) || 'null'); if (!k || !k.t || Date.now() - k.t > KIT_TTL) return {}; return k; } catch (e) { return {}; } }
@@ -215,13 +229,16 @@ const $ = id => document.getElementById(id);
 const BRL = n => Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 
 function partesVidros(){
-  const v = estado.v, par = (e, d) => e === d ? tomDe(e).curto : 'esq. ' + tomDe(e).curto + ' / dir. ' + tomDe(d).curto;
-  return [['Portas dianteiras', par(v.dE, v.dD)], ['Portas traseiras', par(v.tE, v.tD)], ['Vigia (vidro de trás)', tomDe(v.vigia).curto]];
+  const v = estado.v, ids = gruposAtivos().map(g => g.id), out = [];
+  if (ids.indexOf('dian') > -1) out.push(['Portas dianteiras', tomDe(v.dE).curto]);
+  if (ids.indexOf('tras') > -1) out.push(['Portas traseiras', tomDe(v.tE).curto]);
+  if (ids.indexOf('vigia') > -1) out.push(['Vigia (vidro de trás)', tomDe(v.vigia).curto]);
+  return out;
 }
 function itens(){
-  const l = LINHAS[estado.linha], r = [];
-  if (estado.base) r.push({ nome:'Laterais e traseiro', det:l.nome + ' · ' + partesVidros().map(x => x[0].replace('Portas ','').replace(' (vidro de trás)','') + ' ' + x[1]).join(' · '), valor:l.lat, id:'base' });
-  if (estado.brisa) r.push({ nome:'Para-brisa', det:l.nome + ' · ' + tomDe(estado.v.brisa).curto, valor:l.brisa, id:'brisa' });
+  const l = LINHAS[estado.linha], r = [], pr = precoDe(l) || { lat:0, brisa:0 };
+  if (estado.base) r.push({ nome:rotuloLat(), det:l.nome + ' · ' + partesVidros().map(x => x[0].replace('Portas ','').replace(' (vidro de trás)','') + ' ' + x[1]).join(' · '), valor:pr.lat, id:'base' });
+  if (estado.brisa) r.push({ nome:'Para-brisa', det:l.nome + ' · ' + tomDe(estado.v.brisa).curto, valor:pr.brisa, id:'brisa' });
   if (estado.remocao) r.push({ nome:'Remoção da película antiga', det:'Inclui limpeza profunda dos vidros', valor:REMOCAO, id:'remocao' });
   if (estado.ps8) r.push({ nome:'Antivandalismo PS8', det:'Valor combinado à parte', valor:0, id:'ps8' });
   EXTRAS_PEL.forEach(x => { if (estado.extras[x.id]) r.push({ nome:x.nome, det:x.det || '', valor:x.valor, id:'x:' + x.id }); });
@@ -232,6 +249,7 @@ function secaoTexto(){
   const l = LINHAS[estado.linha], it = itens();
   if (!it.length) return '';
   let m = 'PELÍCULA\n';
+  const va = veicAtual(); if (va) m += 'Tipo de veículo: ' + va.nome + '\n';
   if (estado.base || estado.brisa) {
     m += 'Linha: ' + l.nome + '\nTonalidade por vidro:\n';
     if (estado.brisa) m += '- Para-brisa: ' + tomDe(estado.v.brisa).curto + '\n';
@@ -271,12 +289,13 @@ function atualizar(){
   $('wa').href = 'https://wa.me/' + WHATSAPP_NUMBER + '?text=' + encodeURIComponent(resumoTexto() || 'Olá! Gostaria de um orçamento de película.');
   $('irPpf').textContent = o ? 'Editar o PPF do meu carro' : 'Quero proteger meu carro com PPF';
   gravarKit('pel', { estado: estado, itens: it.map(x => ({ nome:x.nome, det:x.det, valor:x.valor })), total: tp, qtd: it.length, txt: secaoTexto() }, $('modelo').value.trim());
-  document.querySelectorAll('.linha').forEach((b,i) => {
-    const l = LINHAS[i]; b.setAttribute('aria-pressed', String(estado.base && i===estado.linha));
-    b.querySelector('.lp').textContent = 'Laterais e traseiro: ' + BRL(l.lat);
+  document.querySelectorAll('.linha').forEach(b => {
+    const i = Number(b.dataset.i), l = LINHAS[i], q = precoDe(l); b.setAttribute('aria-pressed', String(estado.base && i===estado.linha));
+    b.querySelector('.lp').textContent = rotuloLat() + ': ' + BRL(q ? q.lat : 0);
   });
+  renderVeiculos();
   renderVidros();
-  const l = LINHAS[estado.linha];
+  const l = precoDe(LINHAS[estado.linha]) || { lat:0, brisa:0 };
   $('extras').innerHTML = `
     <button type="button" class="parte" data-ex="brisa" aria-pressed="${estado.brisa}"><span class="ck">✓</span><span class="pn">Para-brisa<small>Película no vidro todo. Escolha o tom na seção 2</small></span><span class="pv">${BRL(l.brisa)}</span></button>
     <button type="button" class="parte" data-ex="remocao" aria-pressed="${estado.remocao}"><span class="ck">✓</span><span class="pn">Remoção da película antiga<small>Se o carro já tem película instalada</small></span><span class="pv">${BRL(REMOCAO)}</span></button>
@@ -292,8 +311,8 @@ function chipsHtml(atual, attr, valor, comSem){
 function separado(g){ return !!estado.sep[g.id] || estado.v[g.keys[0]] !== estado.v[g.keys[1]]; }
 function renderVidros(){
   const v = estado.v;
-  let h = '<div class="todos"><span>Mesmo tom em todas as portas e no vigia:</span>' + chipsHtml('', 'data-todos', '1', false) + '</div>';
-  GRUPOS_VIDRO.forEach(g => {
+  let h = '<div class="todos"><span>Mesmo tom em todos os vidros das portas:</span>' + chipsHtml('', 'data-todos', '1', false) + '</div>';
+  gruposAtivos().forEach(g => {
     const sep = g.lados && separado(g);
     h += `<div class="vg"><div class="vgh"><b>${g.nome}</b>${g.lados ? `<button type="button" class="lnk" data-sep="${g.id}">${sep ? 'Mesmo tom nos dois lados' : 'Separar esquerda / direita'}</button>` : ''}</div>`;
     if (sep) {
@@ -306,15 +325,21 @@ function renderVidros(){
     h += '</div>';
   });
   $('vidros').innerHTML = h;
-  const sd = $('simStage');
+  const sd = $('simStage'), ehV = !!veicAtual(); sd.style.display = ehV ? 'none' : ''; $('simNota').style.display = ehV ? 'none' : '';
   sd.style.setProperty('--op-d', tomDe(v[ladoPrev === 'E' ? 'dE' : 'dD']).op);
   sd.style.setProperty('--op-t', tomDe(v[ladoPrev === 'E' ? 'tE' : 'tD']).op);
   $('simCaption').innerHTML = TONS.map(t => '<p>' + t.txt + '</p>').join('');
 }
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),1800); }
 
-function renderLinhas(){ $('linhas').innerHTML = LINHAS.map((l,i) => `<button type="button" class="linha" data-i="${i}" aria-pressed="false"><b>${esc(l.nome)}</b><span class="g">${esc(l.garantia || '')}</span><span class="d">${esc(l.desc || '')}</span><span class="lp"></span></button>`).join(''); }
+function renderLinhas(){ $('linhas').innerHTML = LINHAS.map((l,i) => !precoDe(l) ? '' : `<button type="button" class="linha" data-i="${i}" aria-pressed="false"><b>${esc(l.nome)}</b><span class="g">${esc(l.garantia || '')}</span><span class="d">${esc(l.desc || '')}</span><span class="lp"></span></button>`).join(''); }
+function ajustarLinha(){ if (precoDe(LINHAS[estado.linha])) return; const i = LINHAS.findIndex(l => precoDe(l)); if (i > -1) { estado.linha = i; estado.linhaId = LINHAS[i].id; } }
+function renderVeiculos(){
+  $('blocoVeiculo').hidden = !VEICULOS.length;
+  $('veiculos').innerHTML = [{ id:'carro', nome:'Carro' }].concat(VEICULOS).map(v => `<button type="button" class="tchip" data-v="${esc(v.id)}" aria-pressed="${estado.veiculo === v.id}">${esc(v.nome)}</button>`).join('');
+}
 renderLinhas();
+$('veiculos').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; estado.veiculo = b.dataset.v; ajustarLinha(); renderLinhas(); atualizar(); });
 $('linhas').addEventListener('click', e => { const b = e.target.closest('.linha'); if (b){ estado.linha = Number(b.dataset.i); estado.linhaId = LINHAS[estado.linha].id; estado.base = true; atualizar(); } });
 $('vidros').addEventListener('click', e => {
   const s = e.target.closest('[data-sep]');
@@ -355,6 +380,7 @@ function resolverLinha(){ const i = LINHAS.findIndex(l => l.id === estado.linhaI
     else if (ok(s.tom)) ['dD','dE','tE','tD','vigia'].forEach(k => { estado.v[k] = s.tom; }); // formato antigo
     estado.v.dD = estado.v.dE; estado.v.tD = estado.v.tE; // sempre por parte: as duas portas têm o mesmo tom
     if (typeof s.linhaId === 'string') estado.linhaId = s.linhaId;
+    if (typeof s.veiculo === 'string') estado.veiculo = s.veiculo;
     ['base','brisa','remocao','ps8'].forEach(k => { if (typeof s[k] === 'boolean') estado[k] = s[k]; });
     if (s.extras && typeof s.extras === 'object') Object.keys(s.extras).forEach(k => { estado.extras[k] = !!s.extras[k]; });
   }
@@ -362,9 +388,11 @@ function resolverLinha(){ const i = LINHAS.findIndex(l => l.id === estado.linhaI
     const qs = new URLSearchParams(location.search);
     if (qs.get('de') === 'ppf' && !s) estado.base = false;
     const q = qs.get('linha'); if (q && LINHAS.some(l => l.id === q)) { estado.linhaId = q; estado.base = true; }
+    const qv = qs.get('veiculo'); if (qv && VEICULOS.some(v => v.id === qv)) estado.veiculo = qv;
   } catch (e) {}
   if (kit.modelo) $('modelo').value = kit.modelo;
-  resolverLinha();
+  if (estado.veiculo !== 'carro' && !veicAtual()) estado.veiculo = 'carro';
+  resolverLinha(); ajustarLinha(); renderLinhas();
 })();
 atualizar();
 
@@ -386,10 +414,12 @@ lerConfigPrecos().then(p => {
   if (num(p.remocao) !== null) REMOCAO = num(p.remocao);
   // linhas de película extras e itens extras cadastrados no app
   (Array.isArray(p.linhasExtras) ? p.linhasExtras : []).forEach(x => { if (x && x.nome) LINHAS.push({ id:String(x.id), nome:String(x.nome), garantia:x.garantia || '', desc:x.desc || '', lat:num(x.lateralTraseiro) || 0, brisa:num(x.paraBrisa) || 0 }); });
+  if (Array.isArray(p.veiculosPel)) VEICULOS = p.veiculosPel.filter(x => x && x.nome && x.precos && typeof x.precos === 'object').map(x => ({ id:String(x.id || x.nome), nome:String(x.nome), rotuloLat:x.rotuloLat || '', grupos:Array.isArray(x.grupos) ? x.grupos : [], precos:x.precos }));
+  if (estado.veiculo !== 'carro' && !veicAtual()) estado.veiculo = 'carro';
   EXTRAS_PEL = (Array.isArray(p.extrasPel) ? p.extrasPel : []).filter(x => x && x.nome).map(x => ({ id:String(x.id), nome:String(x.nome), det:x.det || '', valor:num(x.valor) || 0 }));
   const q = (() => { try { return new URLSearchParams(location.search).get('linha'); } catch (e) { return null; } })();
   if (q && LINHAS.some(l => l.id === q)) { estado.linhaId = q; estado.base = true; }
-  resolverLinha();
+  resolverLinha(); ajustarLinha();
   renderLinhas(); atualizar();
 });
 </script>
