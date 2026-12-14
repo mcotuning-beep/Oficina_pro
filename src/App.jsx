@@ -701,6 +701,8 @@ const setPrecosPeliculas = v => localStorage.setItem(K.precosPeliculas, JSON.str
 
 const STATUS_OS_ABERTA = ["Aberta","Em andamento","Aguardando peça"];
 const isOSAberta = o => STATUS_OS_ABERTA.includes(o?.status);
+// Login "auxiliar" (acesso Equipe): desconto máximo permitido por O.S., em % do total.
+const DESCONTO_MAX_AUX_PCT = 5;
 
 const STATUS_COLOR = {
   "Orçamento":T.purple,"Aberta":T.blue,"Em andamento":T.accent,"Aguardando peça":T.purple,
@@ -904,7 +906,10 @@ function ModalNovoProduto({ produto, nome, onSave, onClose }) {
 
 // ── MODAL PAGAMENTO ───────────────────────────────────────────────────────────
 
-function ModalPagamento({ os, onSave, onClose }) {
+function ModalPagamento({ os, onSave, onClose, nivel="admin" }) {
+  const isAux = nivel === "auxiliar";
+  const [quem, setQuem] = useState(() => { try { return localStorage.getItem("op_quem_fecha") || ""; } catch { return ""; } });
+  const escolherQuem = n => { setQuem(n); try { localStorage.setItem("op_quem_fecha", n); } catch {} };
   const total = calcTotal(os);
   const previewFrameRef = useRef(null);
   const taxas = getTaxas();
@@ -938,6 +943,8 @@ function ModalPagamento({ os, onSave, onClose }) {
   const baseMargem = Math.max(0.01, totalComDesconto);
   const margemPrevista = (lucroPrevisto / baseMargem) * 100;
   const ok = Math.abs(restante)<0.01;
+  const faltaQuem = isAux && !quem;
+  const descontoMaxAux = Math.floor(total * DESCONTO_MAX_AUX_PCT) / 100;
 
   const salvar = () => {
     const hojeStr = today();   // data local — antes usava UTC e virava o dia às 21h
@@ -947,7 +954,7 @@ function ModalPagamento({ os, onSave, onClose }) {
     const margemReal = (lucroReal / Math.max(0.01, totalComDesconto)) * 100;
     const novaOS = {
       ...os,
-      pagamentos: pagamentos.map(p=>({...p, registradoEm:p.registradoEm||new Date().toISOString()})),
+      pagamentos: pagamentos.map(p=>({...p, registradoEm:p.registradoEm||new Date().toISOString(), ...((isAux && quem && !p.por) ? {por:quem} : {})})),
       status:"Concluída",
       totalBruto:total,
       totalLiquido:totalLiq,
@@ -972,7 +979,7 @@ function ModalPagamento({ os, onSave, onClose }) {
   const salvarAdiantamento = () => {
     const novaOS = {
       ...os,
-      pagamentos: pagamentos.map(p=>({...p, registradoEm:p.registradoEm||new Date().toISOString()})),
+      pagamentos: pagamentos.map(p=>({...p, registradoEm:p.registradoEm||new Date().toISOString(), ...((isAux && quem && !p.por) ? {por:quem} : {})})),
       totalBruto:total,
       totalLiquido:totalLiq,
       totalTaxas,
@@ -999,7 +1006,11 @@ function ModalPagamento({ os, onSave, onClose }) {
           </div>
           <div>
             <div style={{fontSize:11,color:T.muted,marginBottom:2}}>💸 DESCONTO (R$)</div>
-            <input type="number" value={desconto} onChange={e=>setDesconto(e.target.value)}
+            <input type="number" value={desconto} onChange={e=>{
+                let v = e.target.value;
+                if (isAux && parseFloat(v||0) > descontoMaxAux) { v = String(descontoMaxAux); toast("Desconto máximo: "+DESCONTO_MAX_AUX_PCT+"% ("+fmtBRL(descontoMaxAux)+"). Acima disso, chame o Marcelo."); }
+                setDesconto(v);
+              }}
               placeholder="0,00"
               style={{width:"100%",background:T.surface,border:"1px solid "+T.accent+"66",
               borderRadius:8,color:T.accent,padding:"6px 10px",fontSize:16,fontWeight:900,
@@ -1032,14 +1043,14 @@ function ModalPagamento({ os, onSave, onClose }) {
               <div key={p.id} style={{background:T.bg,borderRadius:10,padding:14,marginBottom:8}}>
                 <div style={{display:"grid",gridTemplateColumns:"1fr 90px auto",gap:6,alignItems:"flex-end",marginBottom:8}}>
                   <Sel label={"Forma "+(i+1)} value={p.taxaId} onChange={v=>updP(p.id,"taxaId",v)}
-                    options={taxas.map(t=>({v:t.id,l:t.nome+" ("+t.taxa+"%)"}))} />
+                    options={taxas.map(t=>({v:t.id,l:isAux ? t.nome : t.nome+" ("+t.taxa+"%)"}))} />
                   <Inp label="Valor (R$)" type="number" value={p.valor} onChange={v=>updP(p.id,"valor",v)} placeholder="0,00" />
                   {pagamentos.length>1 && (
                     <button onClick={()=>delP(p.id)} style={{background:T.redLo,border:"none",borderRadius:8,
                       color:T.red,cursor:"pointer",padding:"9px 12px",fontSize:13}}>✕</button>
                   )}
                 </div>
-                {parseFloat(p.valor||0)>0 && (
+                {!isAux && parseFloat(p.valor||0)>0 && (
                   <div style={{display:"flex",gap:8,fontSize:11,flexWrap:"wrap"}}>
                     <span style={{color:T.muted}}>Taxa: <b style={{color:T.red}}>-{fmtBRL(desc)}</b>{taxa?.taxa>0?" ("+taxa.taxa+"%)":""}</span>
                     <span style={{color:T.muted}}>Líquido na conta: <b style={{color:T.green}}>{fmtBRL(liq)}</b></span>
@@ -1057,7 +1068,7 @@ function ModalPagamento({ os, onSave, onClose }) {
           )}
         </div>
 
-        {soma>0 && (
+        {!isAux && soma>0 && (
           <div style={{background:T.greenLo,border:"1px solid "+T.green+"33",borderRadius:10,padding:14}}>
             <div style={{fontSize:11,color:T.green,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,marginBottom:10}}>Resumo Financeiro</div>
             <div style={{display:"grid",gap:6}}>
@@ -1078,7 +1089,7 @@ function ModalPagamento({ os, onSave, onClose }) {
           </div>
         )}
 
-        <div style={{background:T.surface,border:"1px solid "+T.green+"44",borderRadius:12,padding:14,display:"grid",gap:12}}>
+        {!isAux && <div style={{background:T.surface,border:"1px solid "+T.green+"44",borderRadius:12,padding:14,display:"grid",gap:12}}>
           <div>
             <div style={{fontSize:11,color:T.green,fontWeight:900,textTransform:"uppercase",letterSpacing:.8}}>💰 Fechamento da OS</div>
             <div style={{fontSize:10,color:T.muted,marginTop:2}}>Conferência interna antes de concluir. Esses valores alimentam a aba Análise.</div>
@@ -1120,12 +1131,25 @@ function ModalPagamento({ os, onSave, onClose }) {
             <span>Taxas: <b style={{color:T.red}}>- {fmtBRL(totalTaxas)}</b></span>
             <span>Peças puxadas automaticamente dos itens da OS</span>
           </div>
-        </div>
+        </div>}
+
+        {isAux && (
+          <div style={{background:T.bg,borderRadius:10,padding:14}}>
+            <div style={{fontSize:11,color:T.muted,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8,marginBottom:8}}>Quem está fechando?</div>
+            <div style={{display:"flex",gap:8}}>
+              {["André","Lucas"].map(n => (
+                <button key={n} onClick={()=>escolherQuem(n)} style={{flex:1,padding:"10px 12px",borderRadius:8,cursor:"pointer",fontFamily:"inherit",fontSize:14,fontWeight:700,
+                  border:"1px solid "+(quem===n?T.accent:T.border),background:quem===n?T.accentLo:T.surface,color:quem===n?T.accent:T.muted}}>{n}</button>
+              ))}
+            </div>
+            {faltaQuem && <div style={{fontSize:11,color:T.red,marginTop:6}}>Escolha quem está fechando para liberar o botão.</div>}
+          </div>
+        )}
 
         <div style={{display:"flex",gap:8,justifyContent:"flex-end",flexWrap:"wrap"}}>
           <Btn v="ghost" onClick={onClose}>Cancelar</Btn>
-          <Btn v="orange" onClick={salvarAdiantamento} disabled={!pagamentoParcial}>💰 Salvar Adiantamento</Btn>
-          <Btn v="green" onClick={salvar} disabled={!pagamentoCompleto}>✅ Salvar e Concluir OS</Btn>
+          <Btn v="orange" onClick={salvarAdiantamento} disabled={!pagamentoParcial || faltaQuem}>💰 Salvar Adiantamento</Btn>
+          <Btn v="green" onClick={salvar} disabled={!pagamentoCompleto || faltaQuem}>✅ Salvar e Concluir OS</Btn>
         </div>
         {restante < -0.009 && (
           <div style={{fontSize:11,color:T.red,textAlign:"center",fontWeight:700}}>
@@ -2323,6 +2347,11 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
   const [descontoModo, setDescontoModo] = useState("valor"); // "valor" | "porcentagem"
   const [descontoPct, setDescontoPct] = useState("");
   const isAdmin = nivelAcesso === "admin";
+  // "auxiliar" = login Equipe: cria/edita O.S., vê venda e total da O.S., fecha pagamento,
+  // mas nunca vê custo depois de cadastrado, lucro, margem nem totais gerais.
+  const isAux = nivelAcesso === "auxiliar";
+  const veValores = isAdmin || isAux;
+  const podeFechar = isAdmin || isAux;
 
   const upd = (k,v) => setOs(o=>{
     const novo = {...o,[k]:v};
@@ -2384,6 +2413,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
 
   const total = calcTotal(os);
   const fechamento = calcResultadoOS(os);
+  const descontoMax = isAux ? Math.floor(total * DESCONTO_MAX_AUX_PCT) / 100 : Infinity;
 
   // Quando o desconto está em modo "%", recalcula o valor em R$ sempre que o
   // total mudar (item adicionado/removido, mão de obra editada) ou o
@@ -2397,9 +2427,14 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
     if (Number(os.desconto || 0) !== novoDesconto) upd("desconto", novoDesconto);
   }, [descontoModo, descontoPct, total]);
 
+  // Login auxiliar: se o total cair (item removido) e o desconto passar de 5%, volta para o limite.
+  useEffect(() => {
+    if (isAux && Number(os.desconto || 0) > descontoMax + 0.001) upd("desconto", descontoMax);
+  }, [total, os.desconto]);
+
   const salvarLocal = (osFinal) => {
     const f = osFinal||os;
-    if (!isAdmin && f.status === "Concluída") {
+    if (!isAdmin && !isAux && f.status === "Concluída") {
       toast("Fechamento bloqueado: digite a senha master para concluir a OS.");
       return null;
     }
@@ -2598,7 +2633,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
                   onMouseOver={e=>e.currentTarget.style.background=T.card}
                   onMouseOut={e=>e.currentTarget.style.background="transparent"}>
                   <span>{p.nome} <span style={{fontSize:11,color:T.muted}}>{p.referencia}</span></span>
-                  {isAdmin && <span style={{color:T.green,fontWeight:700}}>{fmtBRL(p.venda)}</span>}
+                  {veValores && <span style={{color:T.green,fontWeight:700}}>{fmtBRL(p.venda)}</span>}
                 </div>
               ))}
               <div onClick={()=>setModalProd(buscaProd)}
@@ -2627,7 +2662,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
                     style={{background:T.redLo,border:"none",borderRadius:6,color:T.red,
                       cursor:"pointer",padding:"4px 8px",fontSize:12,marginLeft:8,flexShrink:0}}>✕</button>
                 </div>
-                <div style={{display:"grid",gridTemplateColumns:isAdmin?"1fr 1fr 1fr":"120px",gap:6}}>
+                <div style={{display:"grid",gridTemplateColumns:isAdmin?"1fr 1fr 1fr":(isAux?"1fr 1fr":"120px"),gap:6}}>
                   <div>
                     <div style={{fontSize:10,color:T.muted,marginBottom:2}}>QTD</div>
                     <input type="number" value={item.qty} min={1}
@@ -2649,7 +2684,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
                       style={{width:"100%",background:T.surface,border:"1px solid "+T.border,borderRadius:6,
                         color:T.muted,padding:"6px",fontSize:13,fontFamily:"inherit",textAlign:"right",boxSizing:"border-box"}} />
                   </div>}
-                  {isAdmin && <div>
+                  {veValores && <div>
                     <div style={{fontSize:10,color:T.green,marginBottom:2}}>VENDA UNIT. (R$)</div>
                     <input type="number" value={item.venda} onChange={e=>updItem(item.id,"venda",e.target.value)}
                       style={{width:"100%",background:T.surface,border:"1px solid "+T.border,borderRadius:6,
@@ -2657,7 +2692,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
                         fontWeight:700,boxSizing:"border-box"}} />
                   </div>}
                 </div>
-                {isAdmin && parseInt(item.qty||1)>1&&(
+                {veValores && parseInt(item.qty||1)>1&&(
                   <div style={{textAlign:"right",marginTop:6,fontSize:12,color:T.green,fontWeight:700}}>
                     Subtotal ({item.qty}x): {(parseFloat(item.venda||0)*parseInt(item.qty||1)).toFixed(2).replace(".",",")}
                   </div>
@@ -2668,14 +2703,14 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
         )}
       </div>
 
-      {isAdmin && <div style={{background:T.bg,borderRadius:10,padding:12,display:"grid",gap:8}}>
+      {veValores && <div style={{background:T.bg,borderRadius:10,padding:12,display:"grid",gap:8}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",paddingTop:4}}>
           <span style={{fontSize:12,color:T.muted}}>Peças: {fmtBRL(os.itens.reduce((s,i)=>s+parseFloat(i.venda||0)*i.qty,0))}</span>
           <span style={{fontSize:20,fontWeight:900,color:T.green}}>Total: {fmtBRL(total)}</span>
         </div>
       </div>}
 
-      {isAdmin && <div style={{background:T.bg,borderRadius:10,padding:12,display:"grid",gap:8}}>
+      {veValores && <div style={{background:T.bg,borderRadius:10,padding:12,display:"grid",gap:8}}>
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
           <span style={{fontSize:11,color:T.muted,fontWeight:700,textTransform:"uppercase",letterSpacing:0.8}}>🏷️ Desconto</span>
           <div style={{display:"flex",gap:4,background:T.surface,borderRadius:8,padding:2}}>
@@ -2697,7 +2732,11 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
           <input type="number"
             value={descontoModo==="porcentagem" ? descontoPct : (os.desconto||"")}
             onChange={e=>{
-              const v = e.target.value;
+              let v = e.target.value;
+              if (isAux) {
+                if (descontoModo==="porcentagem" && parseFloat(v||0) > DESCONTO_MAX_AUX_PCT) { v = String(DESCONTO_MAX_AUX_PCT); toast("Desconto máximo: "+DESCONTO_MAX_AUX_PCT+"%. Acima disso, chame o Marcelo."); }
+                else if (descontoModo!=="porcentagem" && parseFloat(v||0) > descontoMax) { v = String(descontoMax); toast("Desconto máximo: "+DESCONTO_MAX_AUX_PCT+"% ("+fmtBRL(descontoMax)+"). Acima disso, chame o Marcelo."); }
+              }
               if (descontoModo==="porcentagem") setDescontoPct(v);
               else upd("desconto", v);
             }}
@@ -2707,6 +2746,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
               outline:"none",colorScheme:"dark",boxSizing:"border-box"}} />
           {descontoModo==="porcentagem" && <span style={{fontSize:12,color:T.muted,whiteSpace:"nowrap"}}>= {fmtBRL(os.desconto||0)}</span>}
         </div>
+        {isAux && <div style={{fontSize:11,color:T.muted}}>Desconto máximo para você: {DESCONTO_MAX_AUX_PCT}% ({fmtBRL(descontoMax)}). Acima disso, chame o Marcelo.</div>}
         {Number(os.desconto||0)>0 && (
           <div style={{display:"flex",justifyContent:"space-between",fontSize:13,fontWeight:700,borderTop:"1px solid "+T.border,paddingTop:8}}>
             <span style={{color:T.muted}}>Total com desconto</span>
@@ -2715,7 +2755,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
         )}
       </div>}
 
-      {isAdmin && os.pagamentos?.length>0 && (()=>{
+      {veValores && os.pagamentos?.length>0 && (()=>{
         const pago = calcTotalPago(os);
         const saldo = calcSaldoOS(os);
         const parcial = os.status !== "Concluída" && saldo > 0.009;
@@ -2729,16 +2769,17 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
               <div key={p.id} style={{display:"flex",gap:6,fontSize:12,marginBottom:6,flexWrap:"wrap",alignItems:"center"}}>
                 <span style={{color:T.text,fontWeight:600}}>{taxa?.nome||"—"}</span>
                 <span style={{color:T.sub}}>{fmtBRL(p.valor)}</span>
-                <span style={{color:T.green}}>→ líquido {fmtBRL(liq)}</span>
-                {taxa?.parcelas>1 && <span style={{color:T.blue}}>({fmtBRL(liq/taxa.parcelas)}/mês × {taxa.parcelas}x)</span>}
+                {isAdmin && <span style={{color:T.green}}>→ líquido {fmtBRL(liq)}</span>}
+                {isAdmin && taxa?.parcelas>1 && <span style={{color:T.blue}}>({fmtBRL(liq/taxa.parcelas)}/mês × {taxa.parcelas}x)</span>}
+                {p.por && <span style={{color:T.muted}}>· por {p.por}</span>}
               </div>
             );
           })}
           <div style={{marginTop:8,fontSize:13,fontWeight:700}}>
             Pago: <span style={{color:parcial?T.accent:T.green}}>{fmtBRL(pago)}</span>
             {parcial && <span style={{color:T.muted,fontWeight:400}}> · Falta: <b style={{color:T.red}}>{fmtBRL(saldo)}</b></span>}
-            <br/>Líquido total: <span style={{color:T.green}}>{fmtBRL(os.totalLiquido)}</span>
-            {os.totalTaxas>0 && <span style={{color:T.muted,fontWeight:400}}> (taxa: -{fmtBRL(os.totalTaxas)})</span>}
+            {isAdmin && <><br/>Líquido total: <span style={{color:T.green}}>{fmtBRL(os.totalLiquido)}</span></>}
+            {isAdmin && os.totalTaxas>0 && <span style={{color:T.muted,fontWeight:400}}> (taxa: -{fmtBRL(os.totalTaxas)})</span>}
           </div>
         </div>
         );
@@ -2830,7 +2871,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
       <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8}}>
         {onClose && <Btn v="ghost" onClick={onClose} full>Cancelar</Btn>}
         <Btn v="ghost" onClick={()=>{salvarLocal();setPreviaOpen(true);}} full>📤 Compartilhar</Btn>
-        {isAdmin && os.tipo !== "Orçamento" && <Btn v="orange" onClick={()=>{
+        {podeFechar && os.tipo !== "Orçamento" && <Btn v="orange" onClick={()=>{
           const final = salvarLocal();
           if(!final) return;
           setPagtoOpen(true);
@@ -2850,7 +2891,7 @@ function TelaOS({ os:ini, onSave, onClose, nivelAcesso="admin" }) {
       {checklistOpen && <ModalChecklistEntrada os={os} onClose={()=>setChecklistOpen(false)} onSave={c=>{setOs(o=>({...o,checklist:c}));setChecklistOpen(false);}} />}
       {dadosPagamentoOpen && <ModalDadosPagamento onSave={()=>setDadosPagamentoOpen(false)} onClose={()=>setDadosPagamentoOpen(false)} />}
       {opcoesPagamentoOpen && <ModalOpcoesPagamento onClose={()=>setOpcoesPagamentoOpen(false)} />}
-      {pagtoOpen && <ModalPagamento os={os} onClose={()=>setPagtoOpen(false)}
+      {pagtoOpen && <ModalPagamento os={os} nivel={nivelAcesso} onClose={()=>setPagtoOpen(false)}
         onSave={novaOS=>{
           setOs(novaOS);
           setPagtoOpen(false);
@@ -6059,6 +6100,8 @@ function AbaTaxas() {
 // (chave="precos_peliculas") no Supabase — as páginas peliculas.html, kit-pelicula.html e
 // kit-ppf.html leem esse mesmo registro.
 const CATALOGO_PELICULAS_URL = "https://mscarpel.vercel.app/peliculas.html";
+const KIT_PELICULA_URL = "https://mscarpel.vercel.app/kit-pelicula.html";
+const KIT_PPF_URL = "https://mscarpel.vercel.app/kit-ppf.html";
 const PPF_CATS = ["Hatch","Sedan","SUV","Picape"];
 const PPF_PADRAO = {"grupos": [{"id": "frente", "g": "ext", "nome": "Frente"}, {"id": "laterais", "g": "ext", "nome": "Laterais"}, {"id": "traseira", "g": "ext", "nome": "Traseira"}, {"id": "tetovidros", "g": "ext", "nome": "Teto e vidros"}, {"id": "detalhes", "g": "ext", "nome": "Quinas, maçanetas e soleiras"}, {"id": "painel", "g": "int", "nome": "Painel"}, {"id": "console", "g": "int", "nome": "Console e câmbio"}, {"id": "volante", "g": "int", "nome": "Volante e comandos"}, {"id": "portasint", "g": "int", "nome": "Portas por dentro"}, {"id": "colunas", "g": "int", "nome": "Colunas, teto e porta-malas"}], "pecas": [{"id": "pcD", "gr": "frente", "nome": "Para-choque dianteiro", "p": [1060, 1190, 1320, 1450]}, {"id": "capo", "gr": "frente", "nome": "Capô", "p": [1270, 1380, 1590, 1700]}, {"id": "paraLamas", "gr": "frente", "nome": "Para-lamas dianteiros (par)", "p": [760, 810, 920, 970]}, {"id": "farois", "gr": "frente", "nome": "Faróis (par)", "p": [310, 310, 360, 360]}, {"id": "milha", "gr": "frente", "nome": "Faróis de milha (par)", "p": [130, 130, 160, 160]}, {"id": "grade", "gr": "frente", "nome": "Grade e moldura frontal", "p": [260, 260, 320, 360]}, {"id": "lip", "gr": "frente", "nome": "Spoiler / lip dianteiro", "p": [170, 170, 200, 230]}, {"id": "portasD", "gr": "laterais", "nome": "Portas dianteiras (par)", "p": [1360, 1500, 1770, 1770]}, {"id": "portasT", "gr": "laterais", "nome": "Portas traseiras (par)", "p": [1220, 1350, 1620, 1350]}, {"id": "paraLamasT", "gr": "laterais", "nome": "Para-lamas traseiros (par)", "p": [760, 810, 920, 860]}, {"id": "retrovisores", "gr": "laterais", "nome": "Retrovisores (par)", "p": [310, 310, 360, 360]}, {"id": "colunasExt", "gr": "laterais", "nome": "Colunas A, B e C (preto piano)", "p": [410, 410, 470, 470]}, {"id": "saias", "gr": "laterais", "nome": "Saias laterais (par)", "p": [530, 530, 600, 600]}, {"id": "tampa", "gr": "traseira", "nome": "Tampa traseira", "p": [800, 880, 1040, 720], "nomeCat": {"hatch": "Tampa traseira", "sedan": "Porta-malas", "suv": "Tampa traseira", "picape": "Caçamba"}}, {"id": "pcT", "gr": "traseira", "nome": "Para-choque traseiro", "p": [930, 1060, 1190, 1320]}, {"id": "lanternas", "gr": "traseira", "nome": "Lanternas (par)", "p": [310, 310, 360, 360]}, {"id": "spoilerT", "gr": "traseira", "nome": "Spoiler / aerofólio traseiro", "p": [230, 230, 290, 170]}, {"id": "bordaMala", "gr": "traseira", "nome": "Borda do porta-malas", "p": [170, 170, 200, 200], "nomeCat": {"picape": "Borda da caçamba"}}, {"id": "teto", "gr": "tetovidros", "nome": "Teto", "p": [1320, 1440, 1800, 1680]}, {"id": "tetoSolar", "gr": "tetovidros", "nome": "Moldura do teto solar", "p": [310, 310, 410, 310]}, {"id": "faixaBrisa", "gr": "tetovidros", "nome": "Faixa do para-brisa", "p": [100, 100, 100, 100]}, {"id": "quinas", "gr": "detalhes", "nome": "Quinas de porta", "p": [190, 190, 240, 240]}, {"id": "conchas", "gr": "detalhes", "nome": "Conchas de maçaneta", "p": [140, 140, 170, 170]}, {"id": "soleiras", "gr": "detalhes", "nome": "Soleiras", "p": [260, 260, 310, 310]}, {"id": "painelInst", "gr": "painel", "nome": "Painel de instrumentos", "p": [150, 160, 200, 200]}, {"id": "tela", "gr": "painel", "nome": "Tela multimídia", "p": [170, 180, 210, 210]}, {"id": "painelAr", "gr": "painel", "nome": "Painel do ar-condicionado", "p": [150, 160, 190, 190]}, {"id": "saidasAr", "gr": "painel", "nome": "Saídas de ar (molduras)", "p": [140, 140, 170, 170]}, {"id": "portaLuvas", "gr": "painel", "nome": "Moldura do passageiro / porta-luvas", "p": [190, 190, 230, 230]}, {"id": "console", "gr": "console", "nome": "Console central e câmbio", "p": [260, 280, 350, 350]}, {"id": "apoioBraco", "gr": "console", "nome": "Apoio de braço", "p": [140, 140, 170, 170]}, {"id": "botoesVidro", "gr": "console", "nome": "Botões de vidro e travas", "p": [140, 140, 160, 160]}, {"id": "volante", "gr": "volante", "nome": "Detalhes do volante", "p": [130, 130, 160, 160]}, {"id": "alavancas", "gr": "volante", "nome": "Alavancas e coluna de direção", "p": [100, 100, 110, 110]}, {"id": "portasIntD", "gr": "portasint", "nome": "Painéis das portas dianteiras (par)", "p": [340, 340, 450, 450]}, {"id": "portasIntT", "gr": "portasint", "nome": "Painéis das portas traseiras (par)", "p": [340, 340, 450, 340]}, {"id": "macanetasInt", "gr": "portasint", "nome": "Maçanetas internas", "p": [160, 160, 190, 190]}, {"id": "soleirasInt", "gr": "portasint", "nome": "Soleiras internas (scuff)", "p": [230, 230, 280, 280]}, {"id": "colunasInt", "gr": "colunas", "nome": "Colunas internas (A, B e C)", "p": [410, 410, 510, 510]}, {"id": "lateraisMala", "gr": "colunas", "nome": "Laterais do porta-malas", "p": [310, 310, 390, 230], "nomeCat": {"picape": "Laterais da cabine traseira"}}, {"id": "bancosFundo", "gr": "colunas", "nome": "Fundo dos encostos dos bancos", "p": [310, 310, 370, 370]}], "kits": [{"id": "frontal", "nome": "Kit Frontal", "tag": "Contra pedrisco", "catalogo": true, "desc": "A frente do carro é a parte que mais recebe pedrisco e impacto de estrada. Esse kit cobre as áreas mais expostas da dianteira.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores"], "p": [3410, 3680, 4190, 4450]}, {"id": "essencial", "nome": "Kit Essencial", "tag": "Proteção do dia a dia", "catalogo": true, "desc": "As áreas que mais riscam no uso diário: a quina da porta ao abrir, a concha da maçaneta, a soleira ao entrar e sair e a tela da multimídia.", "ids": ["quinas", "conchas", "soleiras", "tela"], "p": [700, 710, 860, 860]}, {"id": "interno", "nome": "Kit PPF Interno", "tag": "Painel e telas", "catalogo": true, "desc": "Protege as superfícies que mais sofrem com riscos e marcas de dedo dentro do carro, mantendo o visual de novo.", "ids": ["painelInst", "tela", "painelAr", "console", "volante"], "p": [790, 840, 1020, 1020]}, {"id": "full", "nome": "Kit Full", "tag": "Cobertura ampla", "catalogo": true, "desc": "Para quem quer proteger o carro todo. No montador você parte do kit completo e ajusta o que quiser tirar ou acrescentar.", "ids": ["pcD", "capo", "paraLamas", "farois", "retrovisores", "portasD", "portasT", "paraLamasT", "teto", "tampa", "pcT", "lanternas", "quinas", "conchas", "soleiras"], "p": [10120, 10980, 12850, 12530]}, {"id": "quinaMacaneta", "nome": "Kit quina + maçaneta", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas"], "p": [300, 300, 380, 380]}, {"id": "quinaMacanetaSoleira", "nome": "Kit quina + maçaneta + soleira", "tag": "", "catalogo": false, "desc": "", "ids": ["quinas", "conchas", "soleiras"], "p": [540, 540, 660, 660]}]};
 // Tipos de veículo com valores próprios (utilitários etc.). Cada um tem, por linha de película, o valor das laterais e do para-brisa.
@@ -6085,15 +6128,20 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
   const [kitAberto, setKitAberto] = useState(null);
   const [novoGrupo, setNovoGrupo] = useState({ nome:"", g:"ext" });
 
-  const compartilharCatalogo = async () => {
-    const texto = "Confira nosso catálogo de películas e PPF:";
+  // tipo: "ambos" (catálogo completo), "pelicula" (só o montador de película) ou "ppf" (só o montador de PPF)
+  const compartilharCatalogo = async (tipo = "ambos") => {
+    const cfg = tipo === "pelicula"
+      ? { titulo:"Película M.Scarpel", texto:"Monte o seu kit de película:", url:KIT_PELICULA_URL }
+      : tipo === "ppf"
+        ? { titulo:"PPF M.Scarpel", texto:"Monte o seu kit de PPF (película de proteção da pintura):", url:KIT_PPF_URL }
+        : { titulo:"Catálogo M.Scarpel", texto:"Confira nosso catálogo de películas e PPF:", url:CATALOGO_PELICULAS_URL };
     try {
       if (navigator.share) {
-        await navigator.share({ title: "Catálogo M.Scarpel", text: texto, url: CATALOGO_PELICULAS_URL });
+        await navigator.share({ title: cfg.titulo, text: cfg.texto, url: cfg.url });
         return;
       }
     } catch (e) { if (e.name === "AbortError") return; }
-    const msg = encodeURIComponent(texto + " " + CATALOGO_PELICULAS_URL);
+    const msg = encodeURIComponent(cfg.texto + " " + cfg.url);
     window.open("https://wa.me/5511939228558?text=" + msg, "_blank");
   };
 
@@ -6217,7 +6265,9 @@ function AbaPrecosPeliculas({ isAdmin = true }) {
             : "Envie o catálogo completo para o cliente pelo WhatsApp — películas, PPF e os montadores de kit, sempre com os valores atualizados."}
         </div>
         <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
-          <Btn v="blue" onClick={compartilharCatalogo}>📤 Compartilhar Catálogo</Btn>
+          <Btn v="blue" onClick={()=>compartilharCatalogo("ambos")}>📤 Película + PPF</Btn>
+          <Btn v="ghost" onClick={()=>compartilharCatalogo("pelicula")}>🪟 Só película</Btn>
+          <Btn v="ghost" onClick={()=>compartilharCatalogo("ppf")}>🛡️ Só PPF</Btn>
           {isAdmin && <Btn v="ghost" onClick={restaurar}>↺ Padrão</Btn>}
         </div>
       </div>
@@ -7314,13 +7364,14 @@ export default function App() {
   }
 
   const isAdmin = usuario.nivel==="admin";
+  const isAux = usuario.nivel==="auxiliar"; // login Equipe
   const somenteCartoes = usuario.nivel==="cartoes";
   const abas = somenteCartoes ? [{id:"cartoes",icon:"💳",label:"Cartões"},{id:"apagar",icon:"🧾",label:"A Pagar"}] : [
     {id:"ordens",icon:"📋",label:"OS"},
     {id:"compras",icon:"🛒",label:"Compras"},
     {id:"agenda",icon:"📅",label:"Agenda"},
     {id:"precos_peliculas",icon:"🪟",label:isAdmin?"Preços Película":"Catálogo"},
-    ...(isAdmin ? [{id:"produtos",icon:"📦",label:"Produtos"},{id:"simulador",icon:"🧮",label:"Simulador"},{id:"taxas",icon:"💳",label:"Taxas"},{id:"analise",icon:"📈",label:"Análise"},{id:"cartoes",icon:"💳",label:"Cartões"},{id:"apagar",icon:"🧾",label:"A Pagar"}] : []),
+    ...(isAdmin ? [{id:"produtos",icon:"📦",label:"Produtos"},{id:"simulador",icon:"🧮",label:"Simulador"},{id:"taxas",icon:"💳",label:"Taxas"},{id:"analise",icon:"📈",label:"Análise"},{id:"cartoes",icon:"💳",label:"Cartões"},{id:"apagar",icon:"🧾",label:"A Pagar"}] : (isAux ? [{id:"simulador",icon:"🧮",label:"Simulador"}] : [])),
   ];
 
   const sair = async () => {
@@ -7363,10 +7414,10 @@ export default function App() {
         {aba==="ordens" && !somenteCartoes && <AbaOrdens nivelAcesso={usuario.nivel} />}
         {aba==="compras" && !somenteCartoes && <AbaCompras />}
         {aba==="agenda" && !somenteCartoes && <AbaAgenda />}
-        {aba==="produtos" && !somenteCartoes && <AbaProdutos />}
-        {aba==="simulador" && !somenteCartoes && <AbaSimulador />}
+        {aba==="produtos" && isAdmin && <AbaProdutos />}
+        {aba==="simulador" && (isAdmin || isAux) && <AbaSimulador />}
         {aba==="taxas" && isAdmin && <AbaTaxas />}
-        {aba==="analise" && !somenteCartoes && <AbaAnalise />}
+        {aba==="analise" && isAdmin && <AbaAnalise />}
         {aba==="cartoes" && (isAdmin || somenteCartoes) && <AbaCartoes />}
         {aba==="apagar" && (isAdmin || somenteCartoes) && <AbaAPagar somenteParticular={somenteCartoes} />}
         {aba==="precos_peliculas" && !somenteCartoes && <AbaPrecosPeliculas isAdmin={isAdmin} />}
